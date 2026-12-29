@@ -38,6 +38,7 @@ jobs:
       latest-alpine-branch: ${{ steps.alpine-versions.outputs.latest-alpine-branch }}
       bun-versions: ${{ steps.bun-versions.outputs.bun-versions }}
       latest-bun-version: ${{ steps.bun-versions.outputs.latest-bun-version }}
+      newest-per-minor: ${{ steps.bun-versions.outputs.newest-per-minor }}
 
     steps:
       -
@@ -76,7 +77,10 @@ jobs:
           BUN_VERSIONS=$(printf '%s' "$RELEASES" | jq -r '.[].tag_name' | grep '^bun-v' | sed 's/bun-v//' | sort -V | tail -n 5 | tac | jq -Rcn '[inputs]')
           LATEST_VERSION=$(echo $BUN_VERSIONS | tr ' ' '\n' | jq -r '.[0]')
           [ -n "$LATEST_VERSION" ] && [ "$LATEST_VERSION" != "null" ] || { echo "Failed to resolve Bun version"; exit 1; }
+          # The version each X.Y tag points at. BUN_VERSIONS is newest first.
+          NEWEST_PER_MINOR=$(echo "$BUN_VERSIONS" | jq -c '[group_by(split(".")[:2])[][0]]')
           echo "bun-versions=${BUN_VERSIONS}" >> "$GITHUB_OUTPUT"
+          echo "newest-per-minor=${NEWEST_PER_MINOR}" >> "$GITHUB_OUTPUT"
           echo "latest-bun-version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
 
   build:
@@ -134,7 +138,7 @@ jobs:
           type=raw,prefix=,value=latest,enable=${{ ( matrix.alpine-branch == needs.setup.outputs.latest-alpine-branch && matrix.bun-version == needs.setup.outputs.latest-bun-version && github.ref_name == github.event.repository.default_branch) }}
           # Version
           type=semver,pattern={{major}}.{{minor}}.{{patch}},value=${{ matrix.bun-version }},enable=${{ matrix.alpine-branch == needs.setup.outputs.latest-alpine-branch && github.ref_name == github.event.repository.default_branch }}
-          type=semver,pattern={{major}}.{{minor}},value=${{ matrix.bun-version }},enable=${{ matrix.alpine-branch == needs.setup.outputs.latest-alpine-branch && matrix.bun-version == needs.setup.outputs.latest-bun-version && github.ref_name == github.event.repository.default_branch }}
+          type=semver,pattern={{major}}.{{minor}},value=${{ matrix.bun-version }},enable=${{ matrix.alpine-branch == needs.setup.outputs.latest-alpine-branch && contains(fromJson(needs.setup.outputs.newest-per-minor), matrix.bun-version) && github.ref_name == github.event.repository.default_branch }}
           type=semver,pattern={{major}},value=${{ matrix.bun-version }},enable=${{ matrix.alpine-branch == needs.setup.outputs.latest-alpine-branch && matrix.bun-version == needs.setup.outputs.latest-bun-version && github.ref_name == github.event.repository.default_branch }}
           # Version with alpine prefix
           type=semver,prefix=${{ format('alpine-{0}-', matrix.alpine-branch) }},pattern={{major}}.{{minor}}.{{patch}},value=${{ matrix.bun-version }},enable=${{ github.ref_name == github.event.repository.default_branch }}
